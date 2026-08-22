@@ -4,15 +4,16 @@ import (
 	"bytes"
 	"net"
 
-	"github.com/bettercap/bettercap/network"
+	"github.com/bettercap/bettercap/v2/network"
 
-	"github.com/google/gopacket"
-	"github.com/google/gopacket/layers"
+	"github.com/gopacket/gopacket"
+	"github.com/gopacket/gopacket/layers"
 )
 
 var (
 	openFlags      = 1057
 	wpaFlags       = 1041
+	specManFlag    = 1 << 8
 	durationID     = uint16(0x013a)
 	capabilityInfo = uint16(0x0411)
 	listenInterval = uint16(3)
@@ -37,10 +38,11 @@ var (
 )
 
 type Dot11ApConfig struct {
-	SSID       string
-	BSSID      net.HardwareAddr
-	Channel    int
-	Encryption bool
+	SSID               string
+	BSSID              net.HardwareAddr
+	Channel            int
+	Encryption         bool
+	SpectrumManagement bool
 }
 
 func Dot11Info(id layers.Dot11InformationElementID, info []byte) *layers.Dot11InformationElement {
@@ -51,17 +53,23 @@ func Dot11Info(id layers.Dot11InformationElementID, info []byte) *layers.Dot11In
 	}
 }
 
-func NewDot11Beacon(conf Dot11ApConfig, seq uint16) (error, []byte) {
+func emptyRadioTap() *layers.RadioTap {
+	return &layers.RadioTap{
+		Present:        []layers.RadioTapPresent{0},
+		RadioTapValues: []layers.RadioTapNamespace{{}},
+	}
+}
+
+func NewDot11Beacon(conf Dot11ApConfig, seq uint16, extendDot11Info ...*layers.Dot11InformationElement) (error, []byte) {
 	flags := openFlags
 	if conf.Encryption {
 		flags = wpaFlags
 	}
-
+	if conf.SpectrumManagement {
+		flags |= specManFlag
+	}
 	stack := []gopacket.SerializableLayer{
-		&layers.RadioTap{
-			DBMAntennaSignal: int8(-10),
-			ChannelFrequency: layers.RadioTapChannelFrequency(network.Dot11Chan2Freq(conf.Channel)),
-		},
+		emptyRadioTap(),
 		&layers.Dot11{
 			Address1:       network.BroadcastHw,
 			Address2:       conf.BSSID,
@@ -77,7 +85,9 @@ func NewDot11Beacon(conf Dot11ApConfig, seq uint16) (error, []byte) {
 		Dot11Info(layers.Dot11InformationElementIDRates, fakeApRates),
 		Dot11Info(layers.Dot11InformationElementIDDSSet, []byte{byte(conf.Channel & 0xff)}),
 	}
-
+	for _, v := range extendDot11Info {
+		stack = append(stack, v)
+	}
 	if conf.Encryption {
 		stack = append(stack, &layers.Dot11InformationElement{
 			ID:     layers.Dot11InformationElementIDRSNInfo,
@@ -89,9 +99,35 @@ func NewDot11Beacon(conf Dot11ApConfig, seq uint16) (error, []byte) {
 	return Serialize(stack...)
 }
 
+func NewDot11ProbeRequest(staMac net.HardwareAddr, seq uint16, ssid string, channel int) (error, []byte) {
+	stack := []gopacket.SerializableLayer{
+		emptyRadioTap(),
+		&layers.Dot11{
+			Address1:       network.BroadcastHw,
+			Address2:       staMac,
+			Address3:       network.BroadcastHw,
+			Type:           layers.Dot11TypeMgmtProbeReq,
+			SequenceNumber: seq,
+		},
+		&layers.Dot11InformationElement{
+			ID:     layers.Dot11InformationElementIDSSID,
+			Length: uint8(len(ssid) & 0xff),
+			Info:   []byte(ssid),
+		},
+		Dot11Info(layers.Dot11InformationElementIDRates, []byte{0x82, 0x84, 0x8b, 0x96}),
+		Dot11Info(layers.Dot11InformationElementIDESRates, []byte{0x0c, 0x12, 0x18, 0x24, 0x30, 0x48, 0x60, 0x6c}),
+		Dot11Info(layers.Dot11InformationElementIDDSSet, []byte{byte(channel & 0xff)}),
+		Dot11Info(layers.Dot11InformationElementIDHTCapabilities, []byte{0x2d, 0x40, 0x1b, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}),
+		Dot11Info(layers.Dot11InformationElementIDExtCapability, []byte{0x00, 0x00, 0x08, 0x04, 0x00, 0x00, 0x00, 0x40}),
+		Dot11Info(0xff /* HE Capabilities */, []byte{0x23, 0x01, 0x08, 0x08, 0x18, 0x00, 0x80, 0x20, 0x30, 0x02, 0x00, 0x0d, 0x00, 0x9f, 0x08, 0x00, 0x00, 0x00, 0xfd, 0xff, 0xfd, 0xff, 0x39, 0x1c, 0xc7, 0x71, 0x1c, 0x07}),
+	}
+
+	return Serialize(stack...)
+}
+
 func NewDot11Deauth(a1 net.HardwareAddr, a2 net.HardwareAddr, a3 net.HardwareAddr, seq uint16) (error, []byte) {
 	return Serialize(
-		&layers.RadioTap{},
+		emptyRadioTap(),
 		&layers.Dot11{
 			Address1:       a1,
 			Address2:       a2,
@@ -107,7 +143,7 @@ func NewDot11Deauth(a1 net.HardwareAddr, a2 net.HardwareAddr, a3 net.HardwareAdd
 
 func NewDot11Auth(sta net.HardwareAddr, apBSSID net.HardwareAddr, seq uint16) (error, []byte) {
 	return Serialize(
-		&layers.RadioTap{},
+		emptyRadioTap(),
 		&layers.Dot11{
 			Address1:       apBSSID,
 			Address2:       sta,
@@ -127,7 +163,7 @@ func NewDot11Auth(sta net.HardwareAddr, apBSSID net.HardwareAddr, seq uint16) (e
 
 func NewDot11AssociationRequest(sta net.HardwareAddr, apBSSID net.HardwareAddr, apESSID string, seq uint16) (error, []byte) {
 	return Serialize(
-		&layers.RadioTap{},
+		emptyRadioTap(),
 		&layers.Dot11{
 			Address1:       apBSSID,
 			Address2:       sta,
@@ -221,7 +257,13 @@ func Dot11ParseEncryption(packet gopacket.Packet, dot11 *layers.Dot11) (bool, st
 							cipher = rsn.Pairwise.Suites[i].Type.String()
 						}
 						for i = 0; i < rsn.AuthKey.Count; i++ {
-							auth = rsn.AuthKey.Suites[i].Type.String()
+							// https://balramdot11b.com/2020/11/08/wpa3-deep-dive/
+							if rsn.AuthKey.Suites[i].Type == 8 {
+								auth = "SAE"
+								enc = "WPA3"
+							} else {
+								auth = rsn.AuthKey.Suites[i].Type.String()
+							}
 						}
 					}
 				} else if enc == "" && info.ID == layers.Dot11InformationElementIDVendor && info.Length >= 8 && bytes.Equal(info.OUI, wpaSignatureBytes) && bytes.HasPrefix(info.Info, []byte{1, 0}) {

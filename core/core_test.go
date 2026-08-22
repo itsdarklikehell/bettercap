@@ -1,13 +1,10 @@
 package core
 
 import (
-	"bytes"
-	"io"
 	"os"
 	"testing"
 
 	"github.com/evilsocket/islazy/fs"
-	"github.com/evilsocket/islazy/str"
 )
 
 func hasInt(a []int, v int) bool {
@@ -81,85 +78,6 @@ func TestCoreUniqueIntsSorted(t *testing.T) {
 	}
 }
 
-func sameStrings(a []string, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i, v := range a {
-		if v != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func TestCoreExec(t *testing.T) {
-	var units = []struct {
-		exec   string
-		args   []string
-		out    string
-		err    string
-		stdout string
-	}{
-		{"foo", []string{}, "", `exec: "foo": executable file not found in $PATH`, ""},
-		{"ps", []string{"-someinvalidflag"}, "", "exit status 1", ""},
-		{"true", []string{}, "", "", ""},
-		{"head", []string{"/path/to/file/that/does/not/exist"}, "", "exit status 1", ""},
-	}
-
-	for _, u := range units {
-		var buf bytes.Buffer
-
-		oldStdout := os.Stdout
-		r, w, _ := os.Pipe()
-		os.Stdout = w
-
-		gotOut, gotErr := Exec(u.exec, u.args)
-		w.Close()
-		io.Copy(&buf, r)
-		os.Stdout = oldStdout
-
-		gotStdout := str.Trim(buf.String())
-		if gotOut != u.out {
-			t.Fatalf("expected output '%s', got '%s'", u.out, gotOut)
-		} else if u.err == "" && gotErr != nil {
-			t.Fatalf("expected no error, got '%s'", gotErr)
-		} else if u.err != "" && gotErr == nil {
-			t.Fatalf("expected error '%s', got none", u.err)
-		} else if u.err != "" && gotErr != nil && gotErr.Error() != u.err {
-			t.Fatalf("expected error '%s', got '%s'", u.err, gotErr)
-		} else if gotStdout != "" {
-			t.Fatalf("expected empty stdout, got '%s'", gotStdout)
-		}
-	}
-
-	for _, u := range units {
-		var buf bytes.Buffer
-
-		oldStdout := os.Stdout
-		r, w, _ := os.Pipe()
-		os.Stdout = w
-
-		gotOut, gotErr := Exec(u.exec, u.args)
-		w.Close()
-		io.Copy(&buf, r)
-		os.Stdout = oldStdout
-
-		gotStdout := str.Trim(buf.String())
-		if gotOut != u.out {
-			t.Fatalf("expected output '%s', got '%s'", u.out, gotOut)
-		} else if u.err == "" && gotErr != nil {
-			t.Fatalf("expected no error, got '%s'", gotErr)
-		} else if u.err != "" && gotErr == nil {
-			t.Fatalf("expected error '%s', got none", u.err)
-		} else if u.err != "" && gotErr != nil && gotErr.Error() != u.err {
-			t.Fatalf("expected error '%s', got '%s'", u.err, gotErr)
-		} else if gotStdout != u.stdout {
-			t.Fatalf("expected stdout '%s', got '%s'", u.stdout, gotStdout)
-		}
-	}
-}
-
 func TestCoreExists(t *testing.T) {
 	var units = []struct {
 		what   string
@@ -178,4 +96,145 @@ func TestCoreExists(t *testing.T) {
 			t.Fatalf("expected '%v', got '%v'", u.exists, got)
 		}
 	}
+}
+
+func TestHasBinary(t *testing.T) {
+	tests := []struct {
+		name       string
+		executable string
+		expected   bool
+	}{
+		{
+			name:       "common shell",
+			executable: "sh",
+			expected:   true,
+		},
+		{
+			name:       "echo command",
+			executable: "echo",
+			expected:   true,
+		},
+		{
+			name:       "non-existent binary",
+			executable: "this-binary-definitely-does-not-exist-12345",
+			expected:   false,
+		},
+		{
+			name:       "empty string",
+			executable: "",
+			expected:   false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := HasBinary(tt.executable)
+			if got != tt.expected {
+				t.Errorf("HasBinary(%q) = %v, want %v", tt.executable, got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestExec(t *testing.T) {
+	tests := []struct {
+		name       string
+		executable string
+		args       []string
+		wantError  bool
+		contains   string
+	}{
+		{
+			name:       "echo with args",
+			executable: "echo",
+			args:       []string{"hello", "world"},
+			wantError:  false,
+			contains:   "hello world",
+		},
+		{
+			name:       "echo empty",
+			executable: "echo",
+			args:       []string{},
+			wantError:  false,
+			contains:   "",
+		},
+		{
+			name:       "non-existent command",
+			executable: "this-command-does-not-exist-12345",
+			args:       []string{},
+			wantError:  true,
+			contains:   "",
+		},
+		{
+			name:       "true command",
+			executable: "true",
+			args:       []string{},
+			wantError:  false,
+			contains:   "",
+		},
+		{
+			name:       "false command",
+			executable: "false",
+			args:       []string{},
+			wantError:  true,
+			contains:   "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Skip platform-specific commands if not available
+			if !HasBinary(tt.executable) && !tt.wantError {
+				t.Skipf("%s not found in PATH", tt.executable)
+			}
+
+			output, err := Exec(tt.executable, tt.args)
+
+			if tt.wantError {
+				if err == nil {
+					t.Errorf("Exec(%q, %v) expected error but got none", tt.executable, tt.args)
+				}
+			} else {
+				if err != nil {
+					t.Errorf("Exec(%q, %v) unexpected error: %v", tt.executable, tt.args, err)
+				}
+				if tt.contains != "" && output != tt.contains {
+					t.Errorf("Exec(%q, %v) = %q, want %q", tt.executable, tt.args, output, tt.contains)
+				}
+			}
+		})
+	}
+}
+
+func TestExecWithOutput(t *testing.T) {
+	// Test that Exec properly captures and trims output
+	if HasBinary("printf") {
+		output, err := Exec("printf", []string{"  hello world  \n"})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if output != "hello world" {
+			t.Errorf("expected trimmed output 'hello world', got %q", output)
+		}
+	}
+}
+
+func BenchmarkUniqueInts(b *testing.B) {
+	// Create a slice with duplicates
+	input := make([]int, 1000)
+	for i := 0; i < 1000; i++ {
+		input[i] = i % 100 // This creates 10 duplicates of each number 0-99
+	}
+
+	b.Run("unsorted", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			_ = UniqueInts(input, false)
+		}
+	})
+
+	b.Run("sorted", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			_ = UniqueInts(input, true)
+		}
+	})
 }

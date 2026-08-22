@@ -1,10 +1,32 @@
 package network
 
 import (
+	"net"
 	"testing"
 
 	"github.com/evilsocket/islazy/data"
 )
+
+// Define test data for dot11 frequency <-> channel tests
+type dot11pair struct {
+	frequency int
+	channel   int
+}
+
+var dot11TestVector = []dot11pair{
+	{2472, 13},
+	{2484, 14},
+	{5825, 165},
+	{5885, 177},
+}
+
+func buildExampleEndpoint() *Endpoint {
+	e := NewEndpointNoResolve("192.168.1.100", "aa:bb:cc:dd:ee:ff", "wlan0", 0)
+	e.SetNetwork("192.168.1.0/24")
+	_, ipNet, _ := net.ParseCIDR("192.168.1.0/24")
+	e.Net = ipNet
+	return e
+}
 
 func buildExampleWiFi() *WiFi {
 	aliases := &data.UnsortedKV{}
@@ -12,20 +34,20 @@ func buildExampleWiFi() *WiFi {
 }
 
 func TestDot11Freq2Chan(t *testing.T) {
-	exampleFreq := 2472
-	exp := 13
-	got := Dot11Freq2Chan(exampleFreq)
-	if got != exp {
-		t.Fatalf("expected '%v', got '%v'", exp, got)
+	for _, entry := range dot11TestVector {
+		gotChannel := Dot11Freq2Chan(entry.frequency)
+		if gotChannel != entry.channel {
+			t.Fatalf("expected '%v', got '%v'", entry.channel, gotChannel)
+		}
 	}
 }
 
 func TestDot11Chan2Freq(t *testing.T) {
-	exampleChan := 13
-	exp := 2472
-	got := Dot11Chan2Freq(exampleChan)
-	if got != exp {
-		t.Fatalf("expected '%v', got '%v'", exp, got)
+	for _, entry := range dot11TestVector {
+		gotFrequency := Dot11Chan2Freq(entry.channel)
+		if gotFrequency != entry.frequency {
+			t.Fatalf("expected '%v', got '%v'", entry.frequency, gotFrequency)
+		}
 	}
 }
 

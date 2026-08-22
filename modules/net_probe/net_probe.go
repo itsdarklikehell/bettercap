@@ -4,8 +4,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bettercap/bettercap/network"
-	"github.com/bettercap/bettercap/session"
+	"github.com/bettercap/bettercap/v2/network"
+	"github.com/bettercap/bettercap/v2/session"
 
 	"github.com/malfunkt/iprange"
 )
@@ -111,13 +111,14 @@ func (mod *Prober) Start() error {
 			return
 		}
 
-		list, err := iprange.Parse(mod.Session.Interface.CIDR())
+		cidr := mod.Session.Interface.CIDR()
+		list, err := iprange.Parse(cidr)
 		if err != nil {
 			mod.Fatal("%s", err)
 		}
 
 		if mod.probes.MDNS {
-			go mod.mdnsProber()
+			mod.Session.Run("zerogod.discovery on")
 		}
 
 		fromIP := mod.Session.Interface.IP
@@ -125,10 +126,9 @@ func (mod *Prober) Start() error {
 		addresses := list.Expand()
 		throttle := time.Duration(mod.throttle) * time.Millisecond
 
+		mod.Info("probing %d addresses on %s", len(addresses), cidr)
+
 		for mod.Running() {
-			if mod.probes.MDNS {
-				mod.sendProbeMDNS(fromIP, fromHW)
-			}
 
 			if mod.probes.UPNP {
 				mod.sendProbeUPNP(fromIP, fromHW)
@@ -157,6 +157,10 @@ func (mod *Prober) Start() error {
 
 func (mod *Prober) Stop() error {
 	return mod.SetRunning(false, func() {
+		if mod.probes.MDNS {
+			mod.Session.Run("zerogod.discovery off")
+		}
+
 		mod.waitGroup.Wait()
 	})
 }

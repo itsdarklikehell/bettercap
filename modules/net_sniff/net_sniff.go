@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bettercap/bettercap/session"
+	"github.com/bettercap/bettercap/v2/session"
 
-	"github.com/google/gopacket"
-	"github.com/google/gopacket/layers"
+	"github.com/gopacket/gopacket"
+	"github.com/gopacket/gopacket/layers"
 )
 
 type Sniffer struct {
@@ -58,6 +58,11 @@ func NewSniffer(s *session.Session) *Sniffer {
 		"",
 		"",
 		"If set, the sniffer will read from this pcap file instead of the current interface."))
+
+	mod.AddParam(session.NewStringParameter("net.sniff.interface",
+		"",
+		"",
+		"Interface to sniff on."))
 
 	mod.AddHandler(session.NewModuleHandler("net.sniff stats", "",
 		"Print sniffer session configuration and statistics.",
@@ -128,11 +133,19 @@ func (mod Sniffer) Author() string {
 }
 
 func (mod Sniffer) isLocalPacket(packet gopacket.Packet) bool {
-	ipl := packet.Layer(layers.LayerTypeIPv4)
-	if ipl != nil {
-		ip, _ := ipl.(*layers.IPv4)
-		if ip.SrcIP.Equal(mod.Session.Interface.IP) || ip.DstIP.Equal(mod.Session.Interface.IP) {
+	ip4l := packet.Layer(layers.LayerTypeIPv4)
+	if ip4l != nil {
+		ip4, _ := ip4l.(*layers.IPv4)
+		if ip4.SrcIP.Equal(mod.Session.Interface.IP) || ip4.DstIP.Equal(mod.Session.Interface.IP) {
 			return true
+		}
+	} else {
+		ip6l := packet.Layer(layers.LayerTypeIPv6)
+		if ip6l != nil {
+			ip6, _ := ip6l.(*layers.IPv6)
+			if ip6.SrcIP.Equal(mod.Session.Interface.IPv6) || ip6.DstIP.Equal(mod.Session.Interface.IPv6) {
+				return true
+			}
 		}
 	}
 	return false
@@ -170,6 +183,11 @@ func (mod *Sniffer) Start() error {
 
 		src := gopacket.NewPacketSource(mod.Ctx.Handle, mod.Ctx.Handle.LinkType())
 		mod.pktSourceChan = src.Packets()
+
+		if mod.Ctx.OutputWriter != nil {
+			defer mod.Ctx.OutputWriter.Flush()
+		}
+
 		for packet := range mod.pktSourceChan {
 			if !mod.Running() {
 				mod.Debug("end pkt loop (pkt=%v filter='%s')", packet, mod.Ctx.Filter)

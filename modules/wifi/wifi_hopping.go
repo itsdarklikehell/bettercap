@@ -4,7 +4,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/bettercap/bettercap/network"
+	"github.com/bettercap/bettercap/v2/network"
 )
 
 func (mod *WiFiModule) isInterfaceConnected() bool {
@@ -24,7 +24,7 @@ func (mod *WiFiModule) isInterfaceConnected() bool {
 }
 
 func (mod *WiFiModule) hopUnlocked(channel int) (mustStop bool) {
-	mod.Debug("hopping on channel %d", channel)
+	// mod.Debug("hopping on channel %d", channel)
 
 	if err := network.SetInterfaceChannel(mod.iface.Name(), channel); err != nil {
 		// check if the device has been disconnected
@@ -35,6 +35,8 @@ func (mod *WiFiModule) hopUnlocked(channel int) (mustStop bool) {
 			mod.Warning("error while hopping to channel %d: %s", channel, err)
 		}
 	}
+
+	mod.State.Store("channel", channel)
 
 	return
 }
@@ -92,7 +94,7 @@ func (mod *WiFiModule) channelHopper() {
 			}
 
 			select {
-			case _ = <-mod.hopChanges:
+			case <-mod.hopChanges:
 				mod.Debug("hop changed")
 				break loopCurrentChannels
 			case <-time.After(delay):

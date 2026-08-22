@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bettercap/bettercap/session"
+	"github.com/bettercap/bettercap/v2/session"
 
 	"github.com/evilsocket/islazy/tui"
 )
@@ -31,20 +31,20 @@ func NewHttpServer(s *session.Session) *HttpServer {
 	mod.AddParam(session.NewStringParameter("http.server.address",
 		session.ParamIfaceAddress,
 		session.IPv4Validator,
-		"Address to bind the http server to."))
+		"Address to bind the HTTP server to."))
 
 	mod.AddParam(session.NewIntParameter("http.server.port",
 		"80",
-		"Port to bind the http server to."))
+		"Port to bind the HTTP server to."))
 
 	mod.AddHandler(session.NewModuleHandler("http.server on", "",
-		"Start httpd server.",
+		"Start HTTP server.",
 		func(args []string) error {
 			return mod.Start()
 		}))
 
 	mod.AddHandler(session.NewModuleHandler("http.server off", "",
-		"Stop httpd server.",
+		"Stop HTTP server.",
 		func(args []string) error {
 			return mod.Stop()
 		}))
@@ -83,6 +83,9 @@ func (mod *HttpServer) Configure() error {
 
 	router.HandleFunc("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mod.Debug("%s %s %s%s", tui.Bold(strings.Split(r.RemoteAddr, ":")[0]), r.Method, r.Host, r.URL.Path)
+		if r.URL.Path == "/proxy.pac" || r.URL.Path == "/wpad.dat" {
+			w.Header().Set("Content-Type", "application/x-ns-proxy-autoconfig")
+		}
 		fileServer.ServeHTTP(w, r)
 	}))
 

@@ -2,28 +2,31 @@ package events_stream
 
 import (
 	"fmt"
-	"github.com/bettercap/bettercap/modules/wifi"
+	"io"
 	"strings"
 
-	"github.com/bettercap/bettercap/network"
-	"github.com/bettercap/bettercap/session"
+	"github.com/bettercap/bettercap/v2/modules/wifi"
+
+	"github.com/bettercap/bettercap/v2/network"
+	"github.com/bettercap/bettercap/v2/session"
 
 	"github.com/evilsocket/islazy/tui"
 )
 
-func (mod *EventsStream) viewWiFiApEvent(e session.Event) {
+func (mod *EventsStream) viewWiFiApEvent(output io.Writer, e session.Event) {
 	ap := e.Data.(*network.AccessPoint)
+	snapshot := ap.Snapshot()
 	vend := ""
-	if ap.Vendor != "" {
-		vend = fmt.Sprintf(" (%s)", ap.Vendor)
+	if snapshot.Vendor != "" {
+		vend = fmt.Sprintf(" (%s)", snapshot.Vendor)
 	}
 	rssi := ""
-	if ap.RSSI != 0 {
-		rssi = fmt.Sprintf(" (%d dBm)", ap.RSSI)
+	if snapshot.RSSI != 0 {
+		rssi = fmt.Sprintf(" (%d dBm)", snapshot.RSSI)
 	}
 
 	if e.Tag == "wifi.ap.new" {
-		fmt.Fprintf(mod.output, "[%s] [%s] wifi access point %s%s detected as %s%s.\n",
+		fmt.Fprintf(output, "[%s] [%s] wifi access point %s%s detected as %s%s.\n",
 			e.Time.Format(mod.timeFormat),
 			tui.Green(e.Tag),
 			tui.Bold(ap.ESSID()),
@@ -31,20 +34,20 @@ func (mod *EventsStream) viewWiFiApEvent(e session.Event) {
 			tui.Green(ap.BSSID()),
 			tui.Dim(vend))
 	} else if e.Tag == "wifi.ap.lost" {
-		fmt.Fprintf(mod.output, "[%s] [%s] wifi access point %s (%s) lost.\n",
+		fmt.Fprintf(output, "[%s] [%s] wifi access point %s (%s) lost.\n",
 			e.Time.Format(mod.timeFormat),
 			tui.Green(e.Tag),
 			tui.Red(ap.ESSID()),
 			ap.BSSID())
 	} else {
-		fmt.Fprintf(mod.output, "[%s] [%s] %s\n",
+		fmt.Fprintf(output, "[%s] [%s] %s\n",
 			e.Time.Format(mod.timeFormat),
 			tui.Green(e.Tag),
 			ap.String())
 	}
 }
 
-func (mod *EventsStream) viewWiFiClientProbeEvent(e session.Event) {
+func (mod *EventsStream) viewWiFiClientProbeEvent(output io.Writer, e session.Event) {
 	probe := e.Data.(wifi.ProbeEvent)
 	desc := ""
 	if probe.FromAlias != "" {
@@ -57,7 +60,7 @@ func (mod *EventsStream) viewWiFiClientProbeEvent(e session.Event) {
 		rssi = fmt.Sprintf(" (%d dBm)", probe.RSSI)
 	}
 
-	fmt.Fprintf(mod.output, "[%s] [%s] station %s%s is probing for SSID %s%s\n",
+	fmt.Fprintf(output, "[%s] [%s] station %s%s is probing for SSID %s%s\n",
 		e.Time.Format(mod.timeFormat),
 		tui.Green(e.Tag),
 		probe.FromAddr,
@@ -66,7 +69,7 @@ func (mod *EventsStream) viewWiFiClientProbeEvent(e session.Event) {
 		tui.Yellow(rssi))
 }
 
-func (mod *EventsStream) viewWiFiHandshakeEvent(e session.Event) {
+func (mod *EventsStream) viewWiFiHandshakeEvent(output io.Writer, e session.Event) {
 	hand := e.Data.(wifi.HandshakeEvent)
 
 	from := hand.Station
@@ -74,8 +77,9 @@ func (mod *EventsStream) viewWiFiHandshakeEvent(e session.Event) {
 	what := "handshake"
 
 	if ap, found := mod.Session.WiFi.Get(hand.AP); found {
-		to = fmt.Sprintf("%s (%s)", tui.Bold(ap.ESSID()), tui.Dim(ap.BSSID()))
-		what = fmt.Sprintf("%s handshake", ap.Encryption)
+		snapshot := ap.Snapshot()
+		to = fmt.Sprintf("%s (%s)", tui.Bold(snapshot.Hostname), tui.Dim(snapshot.HwAddress))
+		what = fmt.Sprintf("%s handshake", snapshot.Encryption)
 	}
 
 	if hand.PMKID != nil {
@@ -86,7 +90,7 @@ func (mod *EventsStream) viewWiFiHandshakeEvent(e session.Event) {
 		what += " (half)"
 	}
 
-	fmt.Fprintf(mod.output, "[%s] [%s] captured %s -> %s %s to %s\n",
+	fmt.Fprintf(output, "[%s] [%s] captured %s -> %s %s to %s\n",
 		e.Time.Format(mod.timeFormat),
 		tui.Green(e.Tag),
 		from,
@@ -95,20 +99,20 @@ func (mod *EventsStream) viewWiFiHandshakeEvent(e session.Event) {
 		hand.File)
 }
 
-func (mod *EventsStream) viewWiFiClientEvent(e session.Event) {
+func (mod *EventsStream) viewWiFiClientEvent(output io.Writer, e session.Event) {
 	ce := e.Data.(wifi.ClientEvent)
 
-	ce.Client.Alias = mod.Session.Lan.GetAlias(ce.Client.BSSID())
+	ce.Client.SetAlias(mod.Session.Lan.GetAlias(ce.Client.BSSID()))
 
 	if e.Tag == "wifi.client.new" {
-		fmt.Fprintf(mod.output, "[%s] [%s] new station %s detected for %s (%s)\n",
+		fmt.Fprintf(output, "[%s] [%s] new station %s detected for %s (%s)\n",
 			e.Time.Format(mod.timeFormat),
 			tui.Green(e.Tag),
 			ce.Client.String(),
 			tui.Bold(ce.AP.ESSID()),
 			tui.Dim(ce.AP.BSSID()))
 	} else if e.Tag == "wifi.client.lost" {
-		fmt.Fprintf(mod.output, "[%s] [%s] station %s disconnected from %s (%s)\n",
+		fmt.Fprintf(output, "[%s] [%s] station %s disconnected from %s (%s)\n",
 			e.Time.Format(mod.timeFormat),
 			tui.Green(e.Tag),
 			ce.Client.String(),
@@ -117,16 +121,43 @@ func (mod *EventsStream) viewWiFiClientEvent(e session.Event) {
 	}
 }
 
-func (mod *EventsStream) viewWiFiEvent(e session.Event) {
+func (mod *EventsStream) viewWiFiDeauthEvent(output io.Writer, e session.Event) {
+	deauth := e.Data.(wifi.DeauthEvent)
+
+	fmt.Fprintf(output, "[%s] [%s] a1=%s a2=%s a3=%s reason=%s (%d dBm)\n",
+		e.Time.Format(mod.timeFormat),
+		tui.Green(e.Tag),
+		deauth.Address1,
+		deauth.Address2,
+		deauth.Address3,
+		tui.Bold(deauth.Reason),
+		deauth.RSSI)
+}
+
+func (mod *EventsStream) viewWiFiBruteforceEvent(output io.Writer, e session.Event) {
+	success := e.Data.(wifi.BruteforceSuccess)
+	fmt.Fprintf(output, "[%s] [%s] target='%s' password='%s' auth_in=%v\n",
+		e.Time.Format(mod.timeFormat),
+		tui.Green(tui.Bold(e.Tag)),
+		tui.Bold(success.Target),
+		tui.Bold(success.Password),
+		success.Elapsed)
+}
+
+func (mod *EventsStream) viewWiFiEvent(output io.Writer, e session.Event) {
 	if strings.HasPrefix(e.Tag, "wifi.ap.") {
-		mod.viewWiFiApEvent(e)
+		mod.viewWiFiApEvent(output, e)
+	} else if e.Tag == "wifi.deauthentication" {
+		mod.viewWiFiDeauthEvent(output, e)
 	} else if e.Tag == "wifi.client.probe" {
-		mod.viewWiFiClientProbeEvent(e)
+		mod.viewWiFiClientProbeEvent(output, e)
 	} else if e.Tag == "wifi.client.handshake" {
-		mod.viewWiFiHandshakeEvent(e)
+		mod.viewWiFiHandshakeEvent(output, e)
 	} else if e.Tag == "wifi.client.new" || e.Tag == "wifi.client.lost" {
-		mod.viewWiFiClientEvent(e)
+		mod.viewWiFiClientEvent(output, e)
+	} else if e.Tag == "wifi.bruteforce.success" {
+		mod.viewWiFiBruteforceEvent(output, e)
 	} else {
-		fmt.Fprintf(mod.output, "[%s] [%s] %v\n", e.Time.Format(mod.timeFormat), tui.Green(e.Tag), e)
+		fmt.Fprintf(output, "[%s] [%s] %#v\n", e.Time.Format(mod.timeFormat), tui.Green(e.Tag), e)
 	}
 }

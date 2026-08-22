@@ -8,8 +8,8 @@ import (
 	"net"
 	"strings"
 
-	"github.com/bettercap/bettercap/packets"
-	"github.com/bettercap/bettercap/session"
+	"github.com/bettercap/bettercap/v2/packets"
+	"github.com/bettercap/bettercap/v2/session"
 
 	"github.com/evilsocket/islazy/tui"
 )
@@ -126,10 +126,15 @@ func (mod *MySQLServer) Start() error {
 					continue
 				}
 
+				if read < 37 {
+					mod.Warning("client handshake too short (%d bytes)", read)
+					continue
+				}
+
 				// parse client capabilities and validate connection
 				// TODO: parse mysql connections properly and
 				//       display additional connection attributes
-				capabilities := fmt.Sprintf("%08b", (int(uint32(readBuffer[4]) | uint32(readBuffer[5])<<8)))
+				capabilities := fmt.Sprintf("%016b", (int(uint32(readBuffer[4]) | uint32(readBuffer[5])<<8)))
 				loadData := string(capabilities[8])
 				username := string(bytes.Split(readBuffer[36:], []byte{0})[0])
 
@@ -153,7 +158,7 @@ func (mod *MySQLServer) Start() error {
 				if strings.HasPrefix(mod.infile, "\\") {
 					mod.Info("NTLM from '%s' relayed to %s", clientAddress, mod.infile)
 				} else if fileSize := read - 9; fileSize < 4 {
-					mod.Warning("unpexpected buffer size %d", read)
+					mod.Warning("unexpected buffer size %d", read)
 				} else {
 					mod.Info("read file ( %s ) is %d bytes", mod.infile, fileSize)
 

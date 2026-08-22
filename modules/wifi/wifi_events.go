@@ -1,12 +1,21 @@
 package wifi
 
 import (
-	"github.com/bettercap/bettercap/network"
+	"github.com/bettercap/bettercap/v2/network"
 )
 
 type ClientEvent struct {
 	AP     *network.AccessPoint
 	Client *network.Station
+}
+
+type DeauthEvent struct {
+	RSSI     int8                 `json:"rssi"`
+	AP       *network.AccessPoint `json:"ap"`
+	Address1 string               `json:"address1"`
+	Address2 string               `json:"address2"`
+	Address3 string               `json:"address3"`
+	Reason   string               `json:"reason"`
 }
 
 type ProbeEvent struct {

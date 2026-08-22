@@ -12,12 +12,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bettercap/bettercap/core"
-	"github.com/bettercap/bettercap/network"
+	"github.com/bettercap/bettercap/v2/core"
+	"github.com/bettercap/bettercap/v2/log"
+	"github.com/bettercap/bettercap/v2/network"
 
 	"github.com/bettercap/readline"
 	"github.com/evilsocket/islazy/str"
 	"github.com/evilsocket/islazy/tui"
+
+	"github.com/robertkrimen/otto"
 )
 
 func (s *Session) generalHelp() {
@@ -33,10 +36,10 @@ func (s *Session) generalHelp() {
 	pad := "%" + strconv.Itoa(maxLen) + "s"
 
 	for _, h := range s.CoreHandlers {
-		fmt.Printf("  "+tui.Yellow(pad)+" : %s\n", h.Name, h.Description)
+		s.Events.Printf("  "+tui.Yellow(pad)+" : %s\n", h.Name, h.Description)
 	}
 
-	fmt.Println(tui.Bold("\nModules\n"))
+	s.Events.Printf("%s\n", tui.Bold("\nModules\n"))
 
 	maxLen = 0
 	for _, m := range s.Modules {
@@ -54,7 +57,7 @@ func (s *Session) generalHelp() {
 		} else {
 			status = tui.Red("not running")
 		}
-		fmt.Printf("  "+tui.Yellow(pad)+" > %s\n", m.Name(), status)
+		s.Events.Printf("  "+tui.Yellow(pad)+" > %s\n", m.Name(), status)
 	}
 
 	fmt.Println()
@@ -73,7 +76,7 @@ func (s *Session) moduleHelp(filter string) error {
 	} else {
 		status = tui.Red("not running")
 	}
-	fmt.Printf("%s (%s): %s\n\n", tui.Yellow(m.Name()), status, tui.Dim(m.Description()))
+	s.Events.Printf("%s (%s): %s\n\n", tui.Yellow(m.Name()), status, tui.Dim(m.Description()))
 
 	maxLen := 0
 	handlers := m.Handlers()
@@ -85,7 +88,7 @@ func (s *Session) moduleHelp(filter string) error {
 	}
 
 	for _, h := range handlers {
-		fmt.Print(h.Help(maxLen))
+		s.Events.Printf("%s", h.Help(maxLen))
 	}
 	fmt.Println()
 
@@ -105,9 +108,9 @@ func (s *Session) moduleHelp(filter string) error {
 			return v[i].Name < v[j].Name
 		})
 
-		fmt.Print("  Parameters\n\n")
+		s.Events.Printf("  Parameters\n\n")
 		for _, p := range v {
-			fmt.Print(p.Help(maxLen))
+			s.Events.Printf("%s", p.Help(maxLen))
 		}
 		fmt.Println()
 	}
@@ -138,13 +141,13 @@ func (s *Session) activeHandler(args []string, sess *Session) error {
 			continue
 		}
 
-		fmt.Printf("%s (%s)\n", tui.Bold(m.Name()), tui.Dim(m.Description()))
+		s.Events.Printf("%s (%s)\n", tui.Bold(m.Name()), tui.Dim(m.Description()))
 		params := m.Parameters()
 		if len(params) > 0 {
 			fmt.Println()
 			for _, p := range params {
 				_, val := s.Env.Get(p.Name)
-				fmt.Printf("  %s : %s\n", tui.Yellow(p.Name), val)
+				s.Events.Printf("  %s : %s\n", tui.Yellow(p.Name), val)
 			}
 		}
 
@@ -155,6 +158,17 @@ func (s *Session) activeHandler(args []string, sess *Session) error {
 }
 
 func (s *Session) exitHandler(args []string, sess *Session) error {
+	if s.script != nil {
+		if s.script.Plugin.HasFunc("onExit") {
+			if _, err := s.script.Plugin.Call("onExit"); err != nil {
+				log.Error("Error while executing onExit callback: %s", "\nTraceback:\n  "+err.(*otto.Error).String())
+			}
+		}
+	}
+
+	// notify any listener that the session is about to end
+	s.Events.Add("session.stopped", nil)
+
 	for _, mod := range s.Modules {
 		if mod.Running() {
 			mod.Stop()
@@ -206,13 +220,13 @@ func (s *Session) getHandler(args []string, sess *Session) error {
 					prev_ns = ns
 				}
 
-				fmt.Printf("  %"+strconv.Itoa(padding)+"s: '%s'\n", k, s.Env.Data[k])
+				s.Events.Printf("  %"+strconv.Itoa(padding)+"s: '%s'\n", k, s.Env.Data[k])
 			}
 		}
 		fmt.Println()
 	} else if found, value := s.Env.Get(key); found {
 		fmt.Println()
-		fmt.Printf("  %s: '%s'\n", key, value)
+		s.Events.Printf("  %s: '%s'\n", key, value)
 		fmt.Println()
 	} else {
 		return fmt.Errorf("%s not found", key)
@@ -269,7 +283,7 @@ func (s *Session) includeHandler(args []string, sess *Session) error {
 func (s *Session) shHandler(args []string, sess *Session) error {
 	out, err := core.Shell(args[0])
 	if err == nil {
-		fmt.Printf("%s\n", out)
+		s.Events.Printf("%s\n", out)
 	}
 	return err
 }
@@ -304,11 +318,11 @@ func (s *Session) propagateAlias(mac, alias string) {
 	}
 
 	if ap, found := s.WiFi.Get(mac); found {
-		ap.Alias = alias
+		ap.SetAlias(alias)
 	}
 
 	if sta, found := s.WiFi.GetClient(mac); found {
-		sta.Alias = alias
+		sta.SetAlias(alias)
 	}
 
 	if host, found := s.Lan.Get(mac); found {
